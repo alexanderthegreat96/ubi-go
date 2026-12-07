@@ -33,6 +33,7 @@ func NewServer(logger *log.Logger, statsService *stats.StatsService, reportServi
 }
 
 func (s *Server) setupRoutes() {
+	s.mux.HandleFunc("/", s.handlers.RootAPIInfo)
 	s.mux.HandleFunc("/report", s.handlers.ReportHandler)
 	s.mux.HandleFunc("/health", s.handlers.HealthCheck)
 	s.mux.HandleFunc("/profile", s.handlers.GetProfile)

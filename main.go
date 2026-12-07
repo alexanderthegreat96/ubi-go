@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/alexanderthegreat96/envparser/v3"
+	"github.com/common-nighthawk/go-figure"
 )
 
 var (
@@ -26,13 +27,18 @@ var (
 )
 
 func init() {
+	logo := figure.NewColorFigure("Ubi-Go", "small", "blue", true)
+	logo.Print()
+	fmt.Println()
+
 	env = envparser.NewEnvParser(
 		envparser.WithFilename(constants.ENV_FILE),
 		envparser.WithRootPath(true),
 	)
 
 	if env.EnvError != nil {
-		fmt.Fprintf(os.Stderr, "Warning: unable to read .env file: %v\n", env.EnvError)
+		fmt.Fprintf(os.Stderr, "Error: unable to read .env file: %v\nPlease create it.\n", env.EnvError)
+		os.Exit(1)
 	}
 
 	cfg = config.AppConfig(env)
