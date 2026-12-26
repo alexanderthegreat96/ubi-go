@@ -27,10 +27,9 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y \
 
 COPY --from=builder /app/ubi-go ./ubi-go
 
-# need both .env and .project-root copied
-# otherwise the envparser package cannot load the .env file
-# contents and everything will break
-COPY .env ./.env
+# envparser needs both .project-root and .env in this directory.
+# .env holds credentials, so it is not copied into the image:
+# mount it at /app/ubi-go/.env when running (docker-compose.yml does)
 COPY .project-root ./.project-root
 
 RUN chmod +x ubi-go

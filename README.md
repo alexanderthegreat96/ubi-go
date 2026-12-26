@@ -1,6 +1,6 @@
 # Ubi-Go
 
-Welcome to Ubi-Go! This is a Go backend that talks to Ubisoft’s services so you don’t have to. It grabs player stats, profiles, and lets you report players (if you’re feeling spicy). It’s got a Python client, runs in Docker, and tries to make your life easier if you’re building tools around Ubisoft games. Disclaimer, I did not write any unit tests, I got lazy and I needed something done fast. I might add them in the future.
+Welcome to Ubi-Go! This is a Go backend that talks to Ubisoft’s services so you don’t have to. It grabs player stats, profiles, and lets you report players (if you’re feeling spicy). It’s got a Python client, runs in Docker, and tries to make your life easier if you’re building tools around Ubisoft games. There are some unit tests (`go test ./...`), but nothing that talks to the real Ubisoft API.
 
 ---
 
@@ -28,6 +28,7 @@ Welcome to Ubi-Go! This is a Go backend that talks to Ubisoft’s services so yo
 	 ```bash
 	 docker-compose up --build
 	 ```
+	 Your `.env` is mounted into the container, not baked into the image. If you use plain `docker run`, mount it yourself: `-v "$(pwd)/.env:/app/ubi-go/.env:ro"`.
 3. The API will be at [http://localhost:8080](http://localhost:8080) (unless you change the port in `.env`).
 
 ---
@@ -119,8 +120,10 @@ Send a report about a player (cheating, toxicity, etc). You’ll need to send a 
 
 **Example:**
 ```bash
-curl -X POST http://localhost:8080/report -H "Content-Type: application/json" -d '{ "reportedUserId": "...", "reason": "cheating" }'
+curl -X POST http://localhost:8080/report -H "Content-Type: application/json" -d '{ "platform": "uplay", "productInstallmentId": "4969", "reportedUsername": "PlayerName", "description": "Cheating: aimbot in ranked match" }'
 ```
+
+Heads up: this one is only partly working. The captcha `token` is sent empty, so Ubisoft may reject the report.
 
 ---
 

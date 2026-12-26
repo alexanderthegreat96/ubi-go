@@ -60,7 +60,7 @@ func AppConfig(env *envparser.EnvData) *Config {
 	cfg.proxies = loadProxyFile("proxy.txt")
 	cfg.cacheProfileDuration = cfg.GetInt("CACHE_PROFILE_DURATION", constants.DEFAULT_CACHE_PROFILE_DURATION)
 	cfg.cacheStatsDuration = cfg.GetInt("CACHE_STATS_DURATION", constants.DEFAULT_CACHE_STATS_DURATION)
-	cfg.cacheStatsCardDuration = cfg.GetInt("CACHE_STATS_DURATION", constants.DEFAULT_CACHE_STATS_CARD_DURATION)
+	cfg.cacheStatsCardDuration = cfg.GetInt("CACHE_STATS_CARD_DURATION", constants.DEFAULT_CACHE_STATS_CARD_DURATION)
 	cfg.apiPort = cfg.GetInt("API_PORT", constants.DEFAULT_API_PORT)
 	cfg.chromiumCommand = cfg.GetStr("CHROMIUM_CMD", constants.DEFAULT_CHROMIUM_COMMAND)
 
