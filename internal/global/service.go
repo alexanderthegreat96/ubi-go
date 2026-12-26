@@ -35,28 +35,14 @@ func (s *GlobalService) MakeRequest(ctx context.Context, method, url string, bod
 	return s.doRequest(ctx, method, url, body, true, customHeaders)
 }
 
-func (s *GlobalService) getTicket() (string, error) {
-	ticket, err := s.auth.GetTicket()
-	if err != nil {
-		return "", err
-	}
-
-	return ticket, nil
-}
-
 func (s *GlobalService) doRequest(ctx context.Context, method, url string, body any, retryOn401 bool, customHeaders map[string]string) (map[string]any, error) {
 	if err := s.auth.EnsureValidSession(ctx); err != nil {
 		return nil, fmt.Errorf("failed to ensure valid session: %w", err)
 	}
 
-	ticket, err := s.getTicket()
+	ticket, sessionId, err := s.auth.Credentials()
 	if err != nil {
-		return nil, fmt.Errorf("failed to get ticket: %w", err)
-	}
-
-	sessionId, err := s.auth.GetSessionId()
-	if err != nil {
-		return nil, fmt.Errorf("failed to get session ID: %w", err)
+		return nil, fmt.Errorf("failed to get session credentials: %w", err)
 	}
 
 	var reqBody io.Reader
@@ -103,7 +89,7 @@ func (s *GlobalService) doRequest(ctx context.Context, method, url string, body 
 
 	if resp.StatusCode == 401 && retryOn401 {
 		s.logger.Println("Got 401 from Ubisoft API, re-authenticating and retrying...")
-		if err := s.auth.EnsureSession(ctx); err != nil {
+		if err := s.auth.RenewSession(ctx, ticket); err != nil {
 			return nil, fmt.Errorf("re-authentication failed: %w", err)
 		}
 		return s.doRequest(ctx, method, url, body, false, customHeaders)

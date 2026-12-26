@@ -12,3 +12,8 @@ vendor/
 *.bak
 *.tmp
 .claude/
+
+# credentials and saved sessions
+proxy.txt
+/caching/*
+!/caching/.gitkeep

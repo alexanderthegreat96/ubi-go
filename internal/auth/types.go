@@ -44,9 +44,11 @@ type Auth struct {
 	logger         *log.Logger
 	cache          *cache.Cache
 	config         *config.Config
-	UserData       UserData
+	UserData       UserData     // use session/setSession once requests are being served
+	dataMu         sync.RWMutex // guards UserData
 	client         *http.Client
 	userAgent      string
 	dataDomeCookie string
 	sessionMu      sync.Mutex // guards login so only one goroutine refreshes at a time
+	lastRenewal    time.Time  // last RenewSession attempt; guarded by sessionMu
 }

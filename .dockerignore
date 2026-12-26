@@ -1,0 +1,6 @@
+.git
+.claude
+.env
+proxy.txt
+caching/*
+graphify-out

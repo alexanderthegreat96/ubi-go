@@ -9,6 +9,8 @@ services:
       - "${API_PORT:-8080}:${API_PORT:-8080}"
     env_file:
       - .env
+    volumes:
+      - ./.env:/app/ubi-go/.env:ro
     environment:
       - ENV_VAR=production
     networks:

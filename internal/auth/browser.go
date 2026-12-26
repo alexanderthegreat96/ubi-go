@@ -340,8 +340,8 @@ func (a *Auth) parseSessionBody(ctx context.Context, body []byte) error {
 		return fmt.Errorf("session response missing ticket: %s", string(body))
 	}
 
-	a.UserData = resp.UserData
-	if err := a.saveUserData(ctx, &a.UserData); err != nil {
+	a.setSession(resp.UserData)
+	if err := a.saveUserData(ctx, &resp.UserData); err != nil {
 		return fmt.Errorf("failed to save user data: %w", err)
 	}
 
@@ -366,7 +366,7 @@ func (a *Auth) saveDataDomeCookie(ctx context.Context, value string) error {
 	if err := os.MkdirAll(filepath.Dir(dataDomeCookiePath), 0755); err != nil {
 		return err
 	}
-	return os.WriteFile(dataDomeCookiePath, payload, 0644)
+	return os.WriteFile(dataDomeCookiePath, payload, 0600)
 }
 
 // loadDataDomeCookie retrieves a previously cached datadome cookie from Redis or file.
