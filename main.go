@@ -2,6 +2,7 @@ package main
 
 import (
 	"alexanderthegreat96/ubi-go/api"
+	"alexanderthegreat96/ubi-go/internal/apikeys"
 	"alexanderthegreat96/ubi-go/internal/auth"
 	"alexanderthegreat96/ubi-go/internal/cache"
 	"alexanderthegreat96/ubi-go/internal/config"
@@ -26,7 +27,7 @@ var (
 	env    *envparser.EnvData
 )
 
-func init() {
+func setup() {
 	logo := figure.NewColorFigure("Ubi-Go", "small", "blue", true)
 	logo.Print()
 	fmt.Println()
@@ -46,6 +47,15 @@ func init() {
 }
 
 func main() {
+	keyStore := apikeys.NewStore(apikeys.DefaultPath)
+
+	// Key management needs neither .env nor a Ubisoft session.
+	if len(os.Args) > 1 && os.Args[1] == "api-key" {
+		os.Exit(apikeys.RunCLI(os.Args[2:], keyStore, os.Stdout, os.Stderr))
+	}
+
+	setup()
+
 	ctx := context.Background()
 	cache, err := cache.NewCache(env, logger)
 	if err != nil {
@@ -64,7 +74,13 @@ func main() {
 	profileService := profile.NewService(logger, cache, cfg, globalService)
 	statsService := stats.NewService(logger, cache, globalService, cfg)
 	reportService := report.NewService(logger, cfg, globalService)
-	server := api.NewServer(logger, statsService, reportService, profileService, authService, cfg.GetApiPort())
+
+	var keys api.KeyValidator = keyStore
+	if cfg.IsDevMode() {
+		logger.Println("WARNING: IS_DEV_MODE is true, API key authentication is disabled")
+		keys = nil
+	}
+	server := api.NewServer(logger, statsService, reportService, profileService, authService, keys, cfg.GetApiPort())
 
 	// ticket refresher for high availability
 	go func() {

@@ -13,6 +13,7 @@ type APIDocs struct {
 	Name        string            `json:"name"`
 	Description string            `json:"description"`
 	BaseURL     string            `json:"baseUrl"`
+	Auth        string            `json:"authentication"`
 	Envelope    EnvelopeDoc       `json:"responseEnvelope"`
 	Platforms   map[string]string `json:"platforms"`
 	Endpoints   []EndpointDoc     `json:"endpoints"`
@@ -26,17 +27,18 @@ type EnvelopeDoc struct {
 }
 
 type EndpointDoc struct {
-	Path        string        `json:"path"`
-	Method      string        `json:"method"`
-	Status      string        `json:"status"`
-	Summary     string        `json:"summary"`
-	Description string        `json:"description,omitempty"`
-	QueryParams []ParamDoc    `json:"queryParams,omitempty"`
-	Body        *BodyDoc      `json:"body,omitempty"`
-	Caching     string        `json:"caching,omitempty"`
-	Notes       []string      `json:"notes,omitempty"`
-	Example     *ExampleDoc   `json:"example,omitempty"`
-	Responses   []ResponseDoc `json:"responses"`
+	Path           string        `json:"path"`
+	Method         string        `json:"method"`
+	Status         string        `json:"status"`
+	Summary        string        `json:"summary"`
+	RequiresAPIKey bool          `json:"requiresApiKey"`
+	Description    string        `json:"description,omitempty"`
+	QueryParams    []ParamDoc    `json:"queryParams,omitempty"`
+	Body           *BodyDoc      `json:"body,omitempty"`
+	Caching        string        `json:"caching,omitempty"`
+	Notes          []string      `json:"notes,omitempty"`
+	Example        *ExampleDoc   `json:"example,omitempty"`
+	Responses      []ResponseDoc `json:"responses"`
 }
 
 type ParamDoc struct {
@@ -95,20 +97,21 @@ func notImplementedResponses(msg string) []ResponseDoc {
 func buildAPIDocs(baseURL string) APIDocs {
 	return APIDocs{
 		Name:        "ubi-go",
-		Description: "HTTP API in front of Ubisoft Services: profile lookup, player stats, statscards and player reports. Authentication against Ubisoft is handled by the server; clients need no credentials.",
+		Description: "HTTP API in front of Ubisoft Services: profile lookup, player stats, statscards and player reports. Authentication against Ubisoft is handled by the server; clients authenticate with an API key in the X-Api-Key header.",
 		BaseURL:     baseURL,
+		Auth:        "Send your API key in the X-Api-Key header on every endpoint marked requiresApiKey. The server skips this check when IS_DEV_MODE is true.",
 		Envelope: EnvelopeDoc{
 			Description: "All endpoints except \"/\" respond with this JSON envelope. On success \"data\" holds the payload; on failure \"error\" holds a message.",
 			Success:     okExample("<payload>", "<human readable message>"),
 			Error:       errExample("<error message>"),
 		},
 		Platforms: platforms,
-		Endpoints: slices.Concat(
+		Endpoints: documentAuth(slices.Concat(
 			systemDocs(baseURL),
 			profileDocs(baseURL),
 			statsDocs(baseURL),
 			reportDocs(baseURL),
-		),
+		)),
 	}
 }
 

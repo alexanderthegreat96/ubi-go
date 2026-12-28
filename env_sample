@@ -1,10 +1,17 @@
 # Regular App Data
 APP_NAME=Ubi-Go
+# true turns off API key authentication; set to false in production
 IS_DEV_MODE=true
-REDIS_HOST=
+
+# Redis. COMPOSE_PROFILES=redis starts the bundled container, REDIS_HOST=redis points to it.
+# To use your own server, remove COMPOSE_PROFILES and set its host, port and password.
+# To run without Redis, remove COMPOSE_PROFILES and leave REDIS_HOST empty.
+COMPOSE_PROFILES=redis
+REDIS_HOST=redis
 REDIS_PORT=6379
 REDIS_PASS=
 REDIS_GLOBAL_CACHE_KEY=ubi-go
+
 UBISOFT_ACCOUNTS=[{"email": "firstemail@email.com", "password": "firstpass123"},]
 
 # API configuration

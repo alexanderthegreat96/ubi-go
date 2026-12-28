@@ -24,15 +24,18 @@ class UbiGoClient:
     """
     Python client for the Ubi-Go API backend.
     """
-    def __init__(self, base_url: str, timeout: int = 10):
+    def __init__(self, base_url: str, timeout: int = 10, api_key: Optional[str] = None):
         """
         Args:
             base_url: The root URL of the Ubi-Go API (e.g., http://localhost:8080)
             timeout: Timeout for HTTP requests in seconds.
+            api_key: Sent in the X-Api-Key header. Not needed if the server runs in dev mode.
         """
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.session = requests.Session()
+        if api_key:
+            self.session.headers["X-Api-Key"] = api_key
 
     def _handle_response(self, resp: requests.Response) -> Any:
         try:

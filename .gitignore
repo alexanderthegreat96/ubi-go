@@ -1,4 +1,7 @@
 ubi-go
+/bin/
+/coverage.out
+/coverage.html
 .env
 __pycache__/
 *.pyc
@@ -17,3 +20,7 @@ vendor/
 proxy.txt
 /caching/*
 !/caching/.gitkeep
+
+# API keys
+/data/*
+!/data/.gitkeep

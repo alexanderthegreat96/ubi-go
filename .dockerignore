@@ -3,4 +3,7 @@
 .env
 proxy.txt
 caching/*
+data/*
+bin
+coverage.*
 graphify-out

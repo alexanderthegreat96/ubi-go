@@ -14,10 +14,12 @@ type Server struct {
 	mux      *http.ServeMux
 	logger   *log.Logger
 	handlers *Handlers
+	keys     KeyValidator
 	port     int
 }
 
-func NewServer(logger *log.Logger, statsService *stats.StatsService, reportService *report.ReportService, profileService *profile.ProfileService, authService *auth.Auth, port int) *Server {
+// NewServer sets up the API. A nil keys validator disables API key authentication.
+func NewServer(logger *log.Logger, statsService *stats.StatsService, reportService *report.ReportService, profileService *profile.ProfileService, authService *auth.Auth, keys KeyValidator, port int) *Server {
 	mux := http.NewServeMux()
 	handlers := NewHandlers(logger, statsService, reportService, profileService, authService)
 
@@ -25,6 +27,7 @@ func NewServer(logger *log.Logger, statsService *stats.StatsService, reportServi
 		mux:      mux,
 		logger:   logger,
 		handlers: handlers,
+		keys:     keys,
 		port:     port,
 	}
 
@@ -45,13 +48,20 @@ func (s *Server) setupRoutes() {
 	s.logger.Println("Routes configured")
 }
 
+// Handler returns the routes wrapped in all middleware. CORS runs before
+// authentication because browsers send preflight requests without the key.
+func (s *Server) Handler() http.Handler {
+	var handler http.Handler = s.mux
+	if s.keys != nil {
+		handler = APIKeyMiddleware(s.keys, s.logger)(handler)
+	}
+	handler = CORSMiddleware(handler)
+	return LoggingMiddleware(s.logger)(handler)
+}
+
 func (s *Server) Start() error {
 	addr := fmt.Sprintf(":%d", s.port)
 	s.logger.Printf("Starting API server on %s", addr)
 
-	var handler http.Handler = s.mux
-	handler = CORSMiddleware(handler)
-	handler = LoggingMiddleware(s.logger)(handler)
-
-	return http.ListenAndServe(addr, handler)
+	return http.ListenAndServe(addr, s.Handler())
 }
