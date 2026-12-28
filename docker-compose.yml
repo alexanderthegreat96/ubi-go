@@ -11,8 +11,15 @@ services:
       - .env
     volumes:
       - ./.env:/app/ubi-go/.env:ro
+      - ./data:/app/ubi-go/data
     environment:
       - ENV_VAR=production
+    # The API connects to Redis only once, at startup, so it has to wait.
+    # "required: false" skips this when the redis profile is off.
+    depends_on:
+      redis:
+        condition: service_healthy
+        required: false
     networks:
       - ubi-go-network
     restart: unless-stopped
@@ -20,6 +27,30 @@ services:
       - 8.8.8.8
       - 1.1.1.1
 
+  # Optional: starts only with COMPOSE_PROFILES=redis in .env. Use it with
+  # REDIS_HOST=redis and REDIS_PORT=6379. Not reachable from outside Docker.
+  redis:
+    image: redis:7-alpine
+    container_name: ubi-go-redis
+    profiles:
+      - redis
+    command: ["redis-server", "--requirepass", "${REDIS_PASS:-}"]
+    environment:
+      - REDISCLI_AUTH=${REDIS_PASS:-}
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - ubi-go-network
+    restart: unless-stopped
+
 networks:
   ubi-go-network:
     driver: bridge
+
+volumes:
+  redis-data:

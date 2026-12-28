@@ -3,6 +3,13 @@
 ## Base URL
 `http://localhost:8080`
 
+## Authentication
+Send an API key in the `X-Api-Key` header. Every endpoint except `/` and `/health` requires one and returns `401` without it. Setting `IS_DEV_MODE=true` in `.env` turns the check off. See the README for how to manage keys.
+
+```bash
+curl -H "X-Api-Key: YOUR_KEY" "http://localhost:8080/profile?uid={uid}"
+```
+
 ## Endpoints
 
 ### Health Check
@@ -33,7 +40,7 @@ Retrieve a user profile by UID.
 
 **Example:**
 ```bash
-curl "http://localhost:8080/profile?uid=97d52709-b1ce-446d-bd66-c0312b99f0b4"
+curl -H "X-Api-Key: YOUR_KEY" "http://localhost:8080/profile?uid=97d52709-b1ce-446d-bd66-c0312b99f0b4"
 ```
 
 **Response:**
@@ -65,7 +72,7 @@ Retrieve game statistics for one or more player IDs. Supports up to 20 UIDs per 
 
 **Example:**
 ```bash
-curl "http://localhost:8080/stats?gameId=60859c37-949d-49e2-8fc8-6d8dc40f1a9e&platform=uplay&uids=168b587a-4518-4d6a-b29f-7c8dde3e8862,e3c24627-230b-4e74-96bd-20f6106ede9b"
+curl -H "X-Api-Key: YOUR_KEY" "http://localhost:8080/stats?gameId=60859c37-949d-49e2-8fc8-6d8dc40f1a9e&platform=uplay&uids=168b587a-4518-4d6a-b29f-7c8dde3e8862,e3c24627-230b-4e74-96bd-20f6106ede9b"
 ```
 
 **Response:**
