@@ -12,9 +12,25 @@ services:
     volumes:
       - ./.env:/app/ubi-go/.env:ro
       - ./data:/app/ubi-go/data
+      # Holds the saved Ubisoft session, so a new container needs no new login.
+      - ./caching:/app/ubi-go/caching
     environment:
       - ENV_VAR=production
-    # The API connects to Redis only once, at startup, so it has to wait.
+    # The image has no curl or wget, but bash can open a connection by itself.
+    # Not /ready: without a Ubisoft session the API still serves cached data.
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - 'exec 3<>/dev/tcp/127.0.0.1/${API_PORT:-8080} && printf "GET /health HTTP/1.0\r\n\r\n" >&3 && head -n 1 <&3 | grep -q " 200 "'
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    # Running requests get 20 seconds to finish.
+    stop_grace_period: 30s
+    # Not required: the API caches in memory until Redis answers. Waiting avoids that.
     # "required: false" skips this when the redis profile is off.
     depends_on:
       redis:

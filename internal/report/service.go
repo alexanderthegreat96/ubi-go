@@ -20,12 +20,12 @@ func NewService(logger *log.Logger, cfg *config.Config, global *global.GlobalSer
 // payload, submits it to Ubisoft, and returns the parsed response or an error.
 func (s *ReportService) HandleReport(ctx context.Context, payload ReportPayload) (map[string]any, error) {
 	if payload.Platform == "" || payload.ProductInstallmentID == "" || payload.ReportedUsername == "" || payload.Description == "" {
-		return nil, fmt.Errorf("missing required fields: platform, productInstallmentId, reportedUsername, description")
+		return nil, invalidPayload("missing required fields: platform, productInstallmentId, reportedUsername, description")
 	}
 
 	platformID, ok := platformIDMapping[payload.Platform]
 	if !ok {
-		return nil, fmt.Errorf("unsupported platform: %q (allowed: uplay, psn, xbl)", payload.Platform)
+		return nil, invalidPayload("unsupported platform: %q (allowed: uplay, psn, xbl)", payload.Platform)
 	}
 
 	url := fmt.Sprintf("%s/%s", ubiServicesUrl, reportUrl)

@@ -22,6 +22,7 @@ type Config struct {
 	cacheProfileDuration   int
 	cacheStatsDuration     int
 	cacheStatsCardDuration int
+	cacheStaleDuration     int
 	apiPort                int
 	chromiumCommand        string
 }

@@ -82,7 +82,7 @@ func TestRootAPIInfo_DocumentsAllRoutes(t *testing.T) {
 			t.Errorf("endpoint %s has no documented responses", e.Path)
 		}
 	}
-	for _, p := range []string{"/", "/health", "/profile", "/stats", "/statscard", "/report", "/games", "/username/check"} {
+	for _, p := range []string{"/", "/health", "/ready", "/profile", "/stats", "/statscard", "/report", "/games", "/username/check"} {
 		if !documented[p] {
 			t.Errorf("route %s is not documented", p)
 		}

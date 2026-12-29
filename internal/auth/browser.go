@@ -1,12 +1,16 @@
 package auth
 
 import (
+	"alexanderthegreat96/ubi-go/internal/upstream"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-rod/rod"
@@ -53,16 +57,17 @@ func (a *Auth) newBrowser(ctx context.Context, headless bool) (*rod.Browser, fun
 
 	browser := rod.New().ControlURL(controlURL).Context(ctx)
 	if err := browser.Connect(); err != nil {
+		go l.Kill()
 		return nil, nil, fmt.Errorf("browser connect failed: %w", err)
 	}
 
 	cleanup := func() {
+		// ctx may be cancelled by now, so closing needs its own. A Chrome that
+		// doesn't close is killed, or repeated attempts would pile them up.
 		go func() {
-			done := make(chan struct{})
-			go func() { browser.MustClose(); close(done) }()
-			select {
-			case <-done:
-			case <-time.After(chromeCleanupTimeout):
+			closing := browser.Context(context.Background()).Timeout(chromeCleanupTimeout)
+			if err := closing.Close(); err != nil {
+				l.Kill()
 			}
 		}()
 	}
@@ -99,6 +104,7 @@ func (a *Auth) browserLogin(ctx context.Context, email, password string) error {
 	sessionCh := make(chan []byte, 4)
 	errCh := make(chan error, 4)
 
+	var challenged atomic.Bool
 	loginCtx, loginCancel := context.WithTimeout(ctx, browserLoginTimeout)
 	defer loginCancel()
 
@@ -113,7 +119,7 @@ func (a *Auth) browserLogin(ctx context.Context, email, password string) error {
 				strings.Contains(e.Response.URL, "connect.ubisoft.com") {
 				a.logger.Printf("[network] Page blocked (403): %s", e.Response.URL)
 				select {
-				case errCh <- fmt.Errorf("page blocked by DataDome (403): %s", e.Response.URL):
+				case errCh <- statusError(http.StatusForbidden, "", nil):
 				default:
 				}
 				return
@@ -129,6 +135,12 @@ func (a *Auth) browserLogin(ctx context.Context, email, password string) error {
 
 			status := e.Response.Status
 			requestID := e.RequestID
+			retryAfter := ""
+			for name, value := range e.Response.Headers {
+				if strings.EqualFold(name, "Retry-After") {
+					retryAfter = value.Str()
+				}
+			}
 
 			go func() {
 				time.Sleep(200 * time.Millisecond)
@@ -139,16 +151,16 @@ func (a *Auth) browserLogin(ctx context.Context, email, password string) error {
 						// DataDome returned an interstitial challenge. Its client-side JS
 						// on the page will solve it automatically and retry the XHR.
 						// Don't treat this as an error — wait for the retried 200.
+						challenged.Store(true)
 						a.logger.Printf("[network] DataDome interstitial on session XHR (status %d), waiting for automatic retry...", status)
 						return
 					}
-					msg := fmt.Sprintf("session endpoint returned %d", status)
+					var body []byte
 					if err == nil {
-						a.logger.Printf("[network] %d body: %s", status, result.Body)
-						msg = fmt.Sprintf("session endpoint returned %d: %s", status, result.Body)
+						body = []byte(result.Body)
 					}
 					select {
-					case errCh <- fmt.Errorf("%s", msg):
+					case errCh <- statusError(status, retryAfter, body):
 					case <-loginCtx.Done():
 					}
 					return
@@ -171,11 +183,16 @@ func (a *Auth) browserLogin(ctx context.Context, email, password string) error {
 	// Navigate — rod's Navigate fires the CDP command and returns as soon as
 	// the frame starts navigating, without waiting for full page load.
 	if err := page.Navigate(loginPageUrl); err != nil {
-		return fmt.Errorf("browser navigation failed: %w", err)
+		return networkError(fmt.Errorf("browser navigation failed: %w", err))
 	}
 
 	// Wait for email field to appear, then fill the form.
 	if _, err := page.Timeout(10 * time.Second).Element("#AuthEmail"); err != nil {
+		select {
+		case blocked := <-errCh: // the reason the form is missing
+			return blocked
+		default:
+		}
 		return fmt.Errorf("login form not visible: %w", err)
 	}
 	time.Sleep(time.Second)
@@ -184,6 +201,15 @@ func (a *Auth) browserLogin(ctx context.Context, email, password string) error {
 	// session response. DataDome may auto-retry the XHR after solving its
 	// interstitial, delivering a 200 while fillLoginForm is still working.
 	go func() {
+		// rod panics on characters it has no key for, which must not end the API.
+		defer func() {
+			if recover() != nil {
+				select {
+				case errCh <- errors.New("form fill failed, possibly an unsupported character in the credentials"):
+				default:
+				}
+			}
+		}()
 		if err := a.fillLoginForm(page, email, password); err != nil {
 			select {
 			case errCh <- fmt.Errorf("form fill: %w", err):
@@ -199,7 +225,11 @@ func (a *Auth) browserLogin(ctx context.Context, email, password string) error {
 		a.logger.Printf("[select] Received error: %v", err)
 		return fmt.Errorf("browser login error: %w", err)
 	case <-loginCtx.Done():
-		return fmt.Errorf("browser login timed out (%v)", browserLoginTimeout)
+		reason := upstream.ReasonNetwork
+		if challenged.Load() {
+			reason = upstream.ReasonChallenged
+		}
+		return &upstream.UnavailableError{Reason: reason, Err: fmt.Errorf("browser login timed out (%v)", browserLoginTimeout)}
 	}
 }
 
@@ -320,30 +350,13 @@ func (a *Auth) solveDataDomeInterstitial(interstitialURL string) (string, error)
 
 // parseSessionBody validates and saves the session JSON body returned by the network listener.
 func (a *Auth) parseSessionBody(ctx context.Context, body []byte) error {
-	if len(body) == 0 {
-		return fmt.Errorf("empty session response body")
+	user, err := parseSession(body)
+	if err != nil {
+		return err
 	}
 
-	type sessionResponse struct {
-		UserData
-		URL string `json:"url"`
-	}
-
-	var resp sessionResponse
-	if err := json.Unmarshal(body, &resp); err != nil {
-		return fmt.Errorf("failed to parse session response: %w", err)
-	}
-	if resp.URL != "" {
-		return fmt.Errorf("captcha challenge detected (url: %s)", resp.URL)
-	}
-	if resp.Ticket == "" {
-		return fmt.Errorf("session response missing ticket: %s", string(body))
-	}
-
-	a.setSession(resp.UserData)
-	if err := a.saveUserData(ctx, &resp.UserData); err != nil {
-		return fmt.Errorf("failed to save user data: %w", err)
-	}
+	a.setSession(*user)
+	a.persist(context.WithoutCancel(ctx), user)
 
 	a.logger.Println("Browser login successful. Session cached.")
 	return nil

@@ -7,20 +7,18 @@ import (
 	"log"
 )
 
-type statsCache interface {
-	Get(ctx context.Context, key string) (cache.CacheResult, error)
-	Put(ctx context.Context, key string, value string, ttl int) (cache.CacheResult, error)
-}
-
 type requester interface {
 	MakeRequest(ctx context.Context, method, url string, body any, customHeaders map[string]string) (map[string]any, error)
 }
 
 type StatsService struct {
 	logger *log.Logger
-	cache  statsCache // nil when Redis is unavailable
+	cache  cache.Store // may be nil
 	global requester
 	config *config.Config
+
+	batches cache.Group[map[string]map[string]any]
+	cards   cache.Group[map[string]any]
 }
 
 type PlayerIdentifier struct {

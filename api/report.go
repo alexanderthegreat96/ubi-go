@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 )
 
 func (h *Handlers) ReportHandler(w http.ResponseWriter, r *http.Request) {
@@ -19,10 +20,10 @@ func (h *Handlers) ReportHandler(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusBadRequest, "Invalid JSON payload")
 		return
 	}
+	// A client that disconnects must not leave it unclear whether the report was sent.
 	result, err := h.reportService.HandleReport(context.Background(), payload)
 	if err != nil {
-		h.logger.Printf("/report: failed to process report: %v", err)
-		WriteError(w, http.StatusBadRequest, err.Error())
+		h.writeServiceError(w, r, err)
 		return
 	}
 	WriteSuccess(w, http.StatusOK, result, "Report sent successfully")
@@ -54,16 +55,16 @@ func reportDocs(baseURL string) []EndpointDoc {
 					"reportedVideoLink":    "https://example.com/clip",
 				},
 			},
-			Notes: []string{"Partial: the request body's \"token\" field (captcha) is sent empty, so Ubisoft may reject submissions."},
+			Notes: []string{"Partial: the request body's \"token\" field (captcha) is sent empty, so Ubisoft may reject submissions.", "Reports are never cached, queued or retried by the server. After a 503 the client decides whether to send the report again."},
 			Example: &ExampleDoc{
 				Request: "POST /report",
 				Curl:    fmt.Sprintf("curl -X POST %s/report -H \"Content-Type: application/json\" -d '{\"platform\":\"uplay\",\"productInstallmentId\":\"4969\",\"reportedUsername\":\"PlayerName\",\"description\":\"Cheating\"}'", baseURL),
 			},
-			Responses: []ResponseDoc{
+			Responses: slices.Concat([]ResponseDoc{
 				{Status: http.StatusOK, Description: "Report accepted; data is Ubisoft's raw response", Example: okExample(map[string]any{"<ubisoftField>": "<value>"}, "Report sent successfully")},
-				{Status: http.StatusBadRequest, Description: "Invalid JSON, missing/invalid fields, or Ubisoft rejected the case", Example: errExample("missing required fields: platform, productInstallmentId, reportedUsername, description")},
+				{Status: http.StatusBadRequest, Description: "Invalid JSON, or missing/invalid fields", Example: errExample("missing required fields: platform, productInstallmentId, reportedUsername, description")},
 				{Status: http.StatusMethodNotAllowed, Description: "Method other than POST", Example: errExample("Method not allowed; use POST")},
-			},
+			}, upstreamResponses()),
 		},
 	}
 }

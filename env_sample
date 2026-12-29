@@ -26,3 +26,6 @@ CACHE_PROFILE_DURATION=3600
 # 6 hours
 CACHE_STATS_CARD_DURATION=21600
 CACHE_STATS_DURATION=21600
+
+# 7 days. How long expired data is kept, to be served when Ubisoft can't be reached. 0 turns this off.
+CACHE_STALE_DURATION=604800

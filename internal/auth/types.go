@@ -3,6 +3,7 @@ package auth
 import (
 	"alexanderthegreat96/ubi-go/internal/cache"
 	"alexanderthegreat96/ubi-go/internal/config"
+	"context"
 	"log"
 	"net/http"
 	"sync"
@@ -45,10 +46,22 @@ type Auth struct {
 	cache          *cache.Cache
 	config         *config.Config
 	UserData       UserData     // use session/setSession once requests are being served
-	dataMu         sync.RWMutex // guards UserData
+	sessionSince   time.Time    // when the current ticket was loaded
+	dataMu         sync.RWMutex // guards UserData and sessionSince
 	client         *http.Client
 	userAgent      string
 	dataDomeCookie string
-	sessionMu      sync.Mutex // guards login so only one goroutine refreshes at a time
-	lastRenewal    time.Time  // last RenewSession attempt; guarded by sessionMu
+
+	// stateMu guards the fields below. It is only held briefly, never during a
+	// login. Take it before dataMu, not after.
+	stateMu     sync.Mutex
+	run         *loginRun       // the login or renewal in progress, nil when idle
+	login       backoff         // after failed logins
+	renew       backoff         // after failed early renewals, which don't hold up logins
+	lastRenewal time.Time       // last login caused by RenewSession
+	refused     map[string]bool // rememberMeTickets Ubisoft refused for good
+	fileSeen    fileStamp       // last version of the session file read or written here
+	fileKnown   bool            // fileSeen is set
+
+	browserLogins func(context.Context) error // replaced in tests; nil means loginWithBrowser
 }

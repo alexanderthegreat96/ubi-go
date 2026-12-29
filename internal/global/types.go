@@ -9,9 +9,10 @@ import (
 )
 
 type GlobalService struct {
-	auth   *auth.Auth
-	logger *log.Logger
-	cache  *cache.Cache
-	client *http.Client
-	config *config.Config
+	auth    *auth.Auth
+	logger  *log.Logger
+	cache   *cache.Cache
+	client  *http.Client
+	config  *config.Config
+	breaker breaker
 }

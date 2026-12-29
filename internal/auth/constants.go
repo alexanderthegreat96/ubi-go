@@ -17,4 +17,16 @@ const (
 	rememberMeTTL          = 30 * 24 * 60 * 60 // 30 days
 	renewCooldown          = time.Minute
 	dataDomeCookieTTL      = 1800 // 30 minutes
+
+	expiryMargin     = time.Minute      // sessions count as expired this long before they are
+	renewMargin      = 30 * time.Minute // renew this long before that; less for short-lived tickets
+	maintainInterval = 30 * time.Second // also how fast an import is noticed without traffic
+
+	backoffBase   = time.Minute
+	backoffMax    = 30 * time.Minute
+	maxRetryAfter = 24 * time.Hour // guards against nonsense values
+
+	refreshTimeout  = 20 * time.Second
+	callerWait      = 10 * time.Second // requests wait this long, from the start of a login
+	loginRunTimeout = 3 * time.Minute  // for all accounts together
 )

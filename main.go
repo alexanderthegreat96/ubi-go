@@ -15,7 +15,8 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"time"
+	"os/signal"
+	"syscall"
 
 	"github.com/alexanderthegreat96/envparser/v3"
 	"github.com/common-nighthawk/go-figure"
@@ -54,21 +55,28 @@ func main() {
 		os.Exit(apikeys.RunCLI(os.Args[2:], keyStore, os.Stdout, os.Stderr))
 	}
 
+	// Importing a session has to work when logging in doesn't.
+	if len(os.Args) > 1 && os.Args[1] == "session" {
+		os.Exit(auth.RunCLI(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
+
 	setup()
 
-	ctx := context.Background()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	cache, err := cache.NewCache(env, logger)
 	if err != nil {
 		logger.Printf("Failed to initialize cache: %v", err)
+	} else {
+		defer cache.Close()
 	}
 
 	authService := auth.NewAuth(logger, cache, cfg)
 
-	err = authService.EnsureSession(ctx)
-	if err != nil {
-		logger.Fatalf("Login failed: %s", err.Error())
-		return
-	}
+	// In the background: the API has cached data and health to serve even when
+	// Ubisoft logins fail.
+	go authService.Maintain(ctx)
 
 	globalService := global.NewService(logger, authService, cache, cfg)
 	profileService := profile.NewService(logger, cache, cfg, globalService)
@@ -82,23 +90,8 @@ func main() {
 	}
 	server := api.NewServer(logger, statsService, reportService, profileService, authService, keys, cfg.GetApiPort())
 
-	// ticket refresher for high availability
-	go func() {
-		ticker := time.NewTicker(5 * time.Minute)
-		defer ticker.Stop()
-		for {
-			err := authService.EnsureValidSession(ctx)
-			if err != nil {
-				logger.Printf("[Session Refresher] Failed to refresh Ubisoft session: %v", err)
-			} else {
-				logger.Printf("[Session Refresher] Ubisoft session checked/refreshed successfully.")
-			}
-			<-ticker.C
-		}
-	}()
-
 	logger.Printf("API server starting on port %d", cfg.GetApiPort())
-	if err := server.Start(); err != nil {
+	if err := server.Run(ctx); err != nil {
 		logger.Fatalf("Server failed: %v", err)
 	}
 }

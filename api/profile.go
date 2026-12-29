@@ -3,6 +3,7 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"slices"
 )
 
 func (h *Handlers) GetProfile(w http.ResponseWriter, r *http.Request) {
@@ -10,22 +11,22 @@ func (h *Handlers) GetProfile(w http.ResponseWriter, r *http.Request) {
 	username := r.URL.Query().Get("username")
 	platform := r.URL.Query().Get("platform")
 	if uid != "" {
-		profile, err := h.profileService.GetProfileByUid(uid)
+		profile, freshness, err := h.profileService.GetProfileByUidWithMeta(uid)
 		if err != nil {
-			WriteError(w, http.StatusBadRequest, fmt.Sprintf("Failed to retrieve profile: %v", err))
+			h.writeServiceError(w, r, err)
 			return
 		}
-		WriteSuccess(w, http.StatusOK, profile, "Profile retrieved successfully")
+		writeCacheable(w, profile, freshness, "Profile retrieved successfully")
 		return
 	}
 
 	if username != "" && platform != "" {
-		profile, err := h.profileService.GetProfileByUsername(username, platform)
+		profile, freshness, err := h.profileService.GetProfileByUsernameWithMeta(username, platform)
 		if err != nil {
-			WriteError(w, http.StatusNotFound, err.Error())
+			h.writeServiceError(w, r, err)
 			return
 		}
-		WriteSuccess(w, http.StatusOK, profile, "Profile retrieved successfully")
+		writeCacheable(w, profile, freshness, "Profile retrieved successfully")
 		return
 	}
 
@@ -53,17 +54,17 @@ func profileDocs(baseURL string) []EndpointDoc {
 				{Name: "username", Type: "string", Required: "with platform, when uid is absent", Description: "Name on the platform (case-insensitive on Ubisoft's side)", Example: "PlayerName"},
 				{Name: "platform", Type: "string", Required: "with username, when uid is absent", Description: "Platform the username belongs to", Allowed: platformSlugs, Example: "uplay"},
 			},
-			Caching: "Cached per uid, and per username+platform.",
+			Caching: "Cached per uid, and per username+platform. A cached result has cachedAt. While Ubisoft is unavailable an outdated one is returned with stale: true.",
 			Notes:   []string{"Username search is global across Ubisoft, not scoped to a single game.", "When several profiles match a username, the first match is returned."},
 			Example: &ExampleDoc{
 				Request: "GET /profile?username=PlayerName&platform=uplay",
 				Curl:    fmt.Sprintf("curl \"%s/profile?username=PlayerName&platform=uplay\"", baseURL),
 			},
-			Responses: []ResponseDoc{
+			Responses: slices.Concat([]ResponseDoc{
 				{Status: http.StatusOK, Description: "Profile found", Example: okExample(profileExample, "Profile retrieved successfully")},
-				{Status: http.StatusBadRequest, Description: "Missing parameters, or lookup by uid failed", Example: errExample("Missing required parameters: uid or (username and platform)")},
-				{Status: http.StatusNotFound, Description: "No profile matches username+platform", Example: errExample("no profile found, retry with a different name")},
-			},
+				{Status: http.StatusBadRequest, Description: "Missing parameters", Example: errExample("Missing required parameters: uid or (username and platform)")},
+				{Status: http.StatusNotFound, Description: "Ubisoft has no such profile", Example: errExample(noProfileMessage)},
+			}, upstreamResponses()),
 		},
 	}
 }

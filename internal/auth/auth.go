@@ -7,13 +7,13 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"math/rand"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -44,107 +44,33 @@ func (a *Auth) session() UserData {
 func (a *Auth) setSession(user UserData) {
 	a.dataMu.Lock()
 	defer a.dataMu.Unlock()
+	if user.Ticket != a.UserData.Ticket {
+		a.sessionSince = time.Now()
+	}
 	a.UserData = user
 }
 
-func (a *Auth) EnsureSession(ctx context.Context) error {
-	a.sessionMu.Lock()
-	defer a.sessionMu.Unlock()
-	return a.establishSession(ctx, "")
-}
+// regular posts to the auth endpoint stopped workig
+// since datadome started fucking people in the ass
+// now, we're using browser automation
+// leaving this here for future reference
+// // 2. Load any cached DataDome cookie so the first API attempt may succeed without
+// // needing to launch a browser at all.
+// if cookie := a.loadDataDomeCookie(ctx); cookie != "" {
+// 	a.logger.Println("Using cached DataDome cookie")
+// 	a.dataDomeCookie = cookie
+// }
 
-// RenewSession replaces a session Ubisoft rejected (401) before its expiry time.
-// rejectedAuthorization is the Authorization value of the rejected request; a
-// session that still uses it is never reused.
-func (a *Auth) RenewSession(ctx context.Context, rejectedAuthorization string) error {
-	a.sessionMu.Lock()
-	defer a.sessionMu.Unlock()
-
-	rejectedTicket := strings.TrimPrefix(rejectedAuthorization, ticketPrefix)
-
-	// Another goroutine may have renewed the session while we were waiting.
-	if current := a.session(); current.Ticket != rejectedTicket && !a.isExpired(&current) {
-		return nil
-	}
-
-	// A 401 can also mean the endpoint refuses this account. Don't launch a
-	// login for every such request.
-	if since := time.Since(a.lastRenewal); since < renewCooldown {
-		return fmt.Errorf("session rejected again %v after the last renewal attempt", since.Round(time.Second))
-	}
-	a.lastRenewal = time.Now()
-
-	return a.establishSession(ctx, rejectedTicket)
-}
-
-// establishSession loads, refreshes or creates a session, ignoring a cached one
-// that uses rejectedTicket. The caller must hold sessionMu.
-func (a *Auth) establishSession(ctx context.Context, rejectedTicket string) error {
-	user, err := a.loadUserData(ctx)
-	if err == nil && !a.isExpired(user) && user.Ticket != rejectedTicket {
-		a.setSession(*user)
-		a.logger.Println("Using cached Ubisoft session")
-		return nil
-	}
-
-	a.logger.Println("Cached session missing, expired or rejected, logging in...")
-
-	// After a restart only the stored session has the rememberMeTicket.
-	previous := a.session()
-	if previous.RememberMeTicket == "" && err == nil {
-		previous = *user
-	}
-
-	// remember me
-	if previous.RememberMeTicket != "" {
-		a.logger.Println("Attempting session refresh via rememberMeTicket...")
-		if err := a.refreshSession(ctx, previous); err == nil {
-			a.logger.Println("Session refreshed successfully!")
-			return nil
-		} else {
-			a.logger.Printf("Session refresh failed: %v", err)
-		}
-	}
-
-	// browser login
-	if chromiumPath := a.config.GetChromiumCommand(); chromiumPath != "" {
-		accounts := a.config.GetUbisoftAccounts()
-		for i, account := range accounts {
-			a.logger.Printf("Browser login attempt %d/%d (account: %s)", i+1, len(accounts), account["email"])
-			if err := a.browserLogin(ctx, account["email"], account["password"]); err == nil {
-				a.logger.Println("Browser login successful!")
-				return nil
-			} else {
-				a.logger.Printf("Browser login failed: %v", err)
-			}
-		}
-		a.logger.Println("All browser login attempts failed.")
-	}
-
-	return fmt.Errorf("all login methods exhausted")
-
-	// regular posts to the auth endpoint stopped workig
-	// since datadome started fucking people in the ass
-	// now, we're using browser automation
-	// leaving this here for future reference
-	// // 2. Load any cached DataDome cookie so the first API attempt may succeed without
-	// // needing to launch a browser at all.
-	// if cookie := a.loadDataDomeCookie(ctx); cookie != "" {
-	// 	a.logger.Println("Using cached DataDome cookie")
-	// 	a.dataDomeCookie = cookie
-	// }
-
-	// // 3. Direct API login with rate-limit fallback.
-	// if err := a.UbiLogin(ctx); err == nil {
-	// 	a.logger.Println("API login successful!")
-	// 	return nil
-	// } else if strings.Contains(err.Error(), "429") {
-	// 	a.logger.Println("Rate limited (429). Falling back to proxy rotation...")
-	// 	return a.loginWithProxiesBackoff(ctx)
-	// } else {
-	// 	return fmt.Errorf("API login failed: %w", err)
-	// }
-}
+// // 3. Direct API login with rate-limit fallback.
+// if err := a.UbiLogin(ctx); err == nil {
+// 	a.logger.Println("API login successful!")
+// 	return nil
+// } else if strings.Contains(err.Error(), "429") {
+// 	a.logger.Println("Rate limited (429). Falling back to proxy rotation...")
+// 	return a.loginWithProxiesBackoff(ctx)
+// } else {
+// 	return fmt.Errorf("API login failed: %w", err)
+// }
 
 func (a *Auth) loginWithProxiesBackoff(ctx context.Context) error {
 	const maxRounds = 3
@@ -181,7 +107,7 @@ func (a *Auth) loginWithProxies(ctx context.Context) error {
 		authHeader := encodeCredentials(account["email"], account["password"])
 		ua := utils.GetRandomUserAgent()
 
-		a.logger.Printf("Trying proxy %d/%d: %s (account: %s)", i+1, len(proxies), proxy, account["email"])
+		a.logger.Printf("Trying proxy %d/%d (account: %s)", i+1, len(proxies), account["email"])
 
 		proxyClient, err := utils.NewBrowserClient(proxy)
 		if err != nil {
@@ -197,27 +123,29 @@ func (a *Auth) loginWithProxies(ctx context.Context) error {
 
 		a.client = proxyClient
 		a.userAgent = ua
-		a.logger.Printf("Login successful via proxy: %s", proxy)
+		a.logger.Printf("Login successful via proxy %d", i+1)
 		return nil
 	}
 
 	return fmt.Errorf("failed to login through all %d proxies", len(proxies))
 }
 
-func (a *Auth) isExpired(user *UserData) bool {
-	if user.Ticket == "" || user.Expiration == "" {
-		return true
-	}
-	expTime, err := time.Parse(time.RFC3339Nano, user.Expiration)
+// expiryOf returns the zero time when the expiration is missing or unreadable.
+func expiryOf(user *UserData) time.Time {
+	expiry, err := time.Parse(time.RFC3339Nano, user.Expiration)
 	if err != nil {
-		expTime, err = time.Parse(time.RFC3339, user.Expiration)
-		if err != nil {
-			return true
-		}
+		return time.Time{}
 	}
-	// Treat the session as expired 60 seconds early to avoid handing out a near-dead token.
-	return time.Now().UTC().After(expTime.Add(-60 * time.Second))
+	return expiry
 }
+
+// sessionExpired treats the session as expired a little early, to avoid handing
+// out a near-dead token.
+func sessionExpired(user *UserData) bool {
+	return user.Ticket == "" || time.Now().After(expiryOf(user).Add(-expiryMargin))
+}
+
+func (a *Auth) isExpired(user *UserData) bool { return sessionExpired(user) }
 
 func (a *Auth) UbiLogin(ctx context.Context) error {
 	authHeader, err := a.randomAccount()
@@ -257,21 +185,16 @@ func (a *Auth) doLogin(ctx context.Context, client *http.Client, authHeader, use
 	}
 
 	if status != http.StatusOK {
-		return fmt.Errorf("login failed (%d): %s", status, string(body))
+		return statusError(status, "", body)
 	}
 
-	var user UserData
-	if err := json.Unmarshal(body, &user); err != nil {
-		return fmt.Errorf("failed to parse response: %w", err)
-	}
-	if user.Ticket == "" {
-		return fmt.Errorf("login response missing ticket: %s", string(body))
+	user, err := parseSession(body)
+	if err != nil {
+		return err
 	}
 
-	a.setSession(user)
-	if err := a.saveUserData(ctx, &user); err != nil {
-		return fmt.Errorf("failed to save user data: %w", err)
-	}
+	a.setSession(*user)
+	a.persist(ctx, user)
 
 	a.logger.Println("Ubisoft API login successful. Session cached.")
 	return nil
@@ -309,74 +232,6 @@ func (a *Auth) doLoginRequest(ctx context.Context, client *http.Client, authHead
 
 	body, _ := io.ReadAll(resp.Body)
 	return body, resp.StatusCode, nil
-}
-
-func (a *Auth) saveUserData(ctx context.Context, data *UserData) error {
-	jsonData, err := json.Marshal(data)
-	if err != nil {
-		return fmt.Errorf("failed to marshal user data: %w", err)
-	}
-
-	if a.cache != nil {
-		ttl := a.storageTTLSeconds(data)
-		if _, err := a.cache.Put(ctx, ubisoftAccountCacheKey, string(jsonData), ttl); err == nil {
-			a.logger.Printf("Session cached in Redis (TTL: %ds)", ttl)
-			return nil
-		}
-		a.logger.Println("Redis unavailable; falling back to file system")
-	}
-
-	if err := os.MkdirAll(filepath.Dir(userCachePath), 0755); err != nil {
-		return err
-	}
-	return os.WriteFile(userCachePath, jsonData, 0600)
-}
-
-// loadUserData returns the stored session. It may be expired: its
-// rememberMeTicket is still needed to refresh it.
-func (a *Auth) loadUserData(ctx context.Context) (*UserData, error) {
-	var expired *UserData
-	if a.cache != nil {
-		if val, err := a.cache.Get(ctx, ubisoftAccountCacheKey); err == nil && val.Data != "" {
-			var user UserData
-			if err := json.Unmarshal([]byte(val.Data), &user); err == nil {
-				if !a.isExpired(&user) {
-					return &user, nil
-				}
-				expired = &user
-			}
-		}
-		a.logger.Println("No valid session in Redis; falling back to file system")
-	}
-
-	user, err := readSessionFile()
-	// The file is only newer than Redis if Redis was down when it was written.
-	if expired != nil && (err != nil || a.isExpired(user)) {
-		return expired, nil
-	}
-	return user, err
-}
-
-func readSessionFile() (*UserData, error) {
-	data, err := os.ReadFile(userCachePath)
-	if err != nil {
-		return nil, err
-	}
-
-	var user UserData
-	if err := json.Unmarshal(data, &user); err != nil {
-		return nil, err
-	}
-	return &user, nil
-}
-
-func (a *Auth) EnsureValidSession(ctx context.Context) error {
-	if current := a.session(); !a.isExpired(&current) {
-		return nil
-	}
-	a.logger.Println("Session expired or missing, re-authenticating...")
-	a.EnsureRedisConsistency(ctx)
-	return a.EnsureSession(ctx)
 }
 
 // Credentials returns the Authorization value and session id of one session, so
@@ -430,21 +285,13 @@ func (a *Auth) randomAccount() (string, error) {
 	return encodeCredentials(selected["email"], selected["password"]), nil
 }
 
-func (a *Auth) EnsureRedisConsistency(ctx context.Context) {
-	current := a.session()
-	if a.cache == nil || a.isExpired(&current) {
-		return
-	}
-	if val, err := a.cache.Get(ctx, ubisoftAccountCacheKey); err != nil || val.Data == "" {
-		a.logger.Println("Redis session missing, repopulating from in-memory session...")
-		a.saveUserData(ctx, &current)
-	}
-}
-
 // refreshSession uses the rememberMeTicket to get a new session without a browser.
 // This is a lightweight API call that avoids DataDome because the ticket proves
 // the user already authenticated.
 func (a *Auth) refreshSession(ctx context.Context, previous UserData) error {
+	ctx, cancel := context.WithTimeout(ctx, refreshTimeout)
+	defer cancel()
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, loginPlatFormUrl, strings.NewReader(`{"rememberMe":true}`))
 	if err != nil {
 		return fmt.Errorf("failed to create request: %w", err)
@@ -462,30 +309,34 @@ func (a *Auth) refreshSession(ctx context.Context, previous UserData) error {
 
 	resp, err := a.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("request failed: %w", err)
+		return networkError(err)
 	}
 	defer resp.Body.Close()
 
-	body, _ := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return networkError(err)
+	}
+	if resp.StatusCode == http.StatusUnauthorized {
+		a.markRefused(previous.RememberMeTicket)
+		return errTicketRefused
+	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("refresh failed (%d): %s", resp.StatusCode, string(body))
+		return statusError(resp.StatusCode, resp.Header.Get("Retry-After"), body)
+	}
+	if _, err := parseSession(body); err != nil {
+		return err
 	}
 
 	// Start from the previous session: the response may leave out fields that
 	// didn't change, such as the rememberMeTicket.
 	user := previous
-	user.Ticket = ""
 	if err := json.Unmarshal(body, &user); err != nil {
-		return fmt.Errorf("failed to parse response: %w", err)
-	}
-	if user.Ticket == "" {
-		return fmt.Errorf("refresh response missing ticket")
+		return errors.New("unreadable refresh response")
 	}
 
 	a.setSession(user)
-	if err := a.saveUserData(ctx, &user); err != nil {
-		return fmt.Errorf("failed to save user data: %w", err)
-	}
+	a.persist(context.WithoutCancel(ctx), &user)
 
 	a.logger.Printf("Session refreshed. New expiration: %s", user.Expiration)
 	return nil
@@ -503,15 +354,9 @@ func (a *Auth) storageTTLSeconds(data *UserData) int {
 // sessionTTLSeconds computes the Redis TTL from Ubisoft's actual session expiration.
 // Falls back to 5 minutes if the expiration can't be parsed.
 func (a *Auth) sessionTTLSeconds(data *UserData) int {
-	if data.Expiration == "" {
+	expTime := expiryOf(data)
+	if expTime.IsZero() {
 		return sessionTTL
-	}
-	expTime, err := time.Parse(time.RFC3339Nano, data.Expiration)
-	if err != nil {
-		expTime, err = time.Parse(time.RFC3339, data.Expiration)
-		if err != nil {
-			return sessionTTL
-		}
 	}
 
 	// Expire from Redis 60 seconds before the actual expiry (same margin as isExpired).

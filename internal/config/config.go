@@ -61,6 +61,7 @@ func AppConfig(env *envparser.EnvData) *Config {
 	cfg.cacheProfileDuration = cfg.GetInt("CACHE_PROFILE_DURATION", constants.DEFAULT_CACHE_PROFILE_DURATION)
 	cfg.cacheStatsDuration = cfg.GetInt("CACHE_STATS_DURATION", constants.DEFAULT_CACHE_STATS_DURATION)
 	cfg.cacheStatsCardDuration = cfg.GetInt("CACHE_STATS_CARD_DURATION", constants.DEFAULT_CACHE_STATS_CARD_DURATION)
+	cfg.cacheStaleDuration = cfg.GetInt("CACHE_STALE_DURATION", constants.DEFAULT_CACHE_STALE_DURATION)
 	cfg.apiPort = cfg.GetInt("API_PORT", constants.DEFAULT_API_PORT)
 	cfg.chromiumCommand = cfg.GetStr("CHROMIUM_CMD", constants.DEFAULT_CHROMIUM_COMMAND)
 
@@ -109,6 +110,12 @@ func (c *Config) GetCacheStatsDuration() int {
 
 func (c *Config) GetCacheStatsCardDuration() int {
 	return c.cacheStatsCardDuration
+}
+
+// GetCacheStaleDuration is how long expired data is kept, in seconds, to be
+// served when Ubisoft is unavailable. 0 disables it.
+func (c *Config) GetCacheStaleDuration() int {
+	return c.cacheStaleDuration
 }
 
 func (c *Config) GetApiPort() int {

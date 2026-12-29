@@ -21,9 +21,10 @@ type APIDocs struct {
 
 // EnvelopeDoc describes the wrapper every endpoint (except "/") responds with.
 type EnvelopeDoc struct {
-	Description string `json:"description"`
-	Success     any    `json:"success"`
-	Error       any    `json:"error"`
+	Description string            `json:"description"`
+	Success     any               `json:"success"`
+	Error       any               `json:"error"`
+	Fields      map[string]string `json:"optionalFields"`
 }
 
 type EndpointDoc struct {
@@ -104,6 +105,11 @@ func buildAPIDocs(baseURL string) APIDocs {
 			Description: "All endpoints except \"/\" respond with this JSON envelope. On success \"data\" holds the payload; on failure \"error\" holds a message.",
 			Success:     okExample("<payload>", "<human readable message>"),
 			Error:       errExample("<error message>"),
+			Fields: map[string]string{
+				"stale":    "true when the data is past its normal cache lifetime and served because Ubisoft is unavailable",
+				"cachedAt": "when the data was fetched from Ubisoft (RFC 3339); only on cached results",
+				"missing":  "/stats only: requested uids that could not be fetched because Ubisoft is unavailable",
+			},
 		},
 		Platforms: platforms,
 		Endpoints: documentAuth(slices.Concat(

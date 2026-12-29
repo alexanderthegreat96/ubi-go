@@ -13,6 +13,7 @@ const apiKeyHeader = "X-Api-Key"
 var publicPaths = map[string]bool{
 	"/":       true,
 	"/health": true,
+	"/ready":  true,
 }
 
 // KeyValidator reports whether an API key is known.
